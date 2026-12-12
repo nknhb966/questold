@@ -1,5 +1,5 @@
 // 端末への保存（Service Worker）：index.html から登録される。
-//   site＝遺構モデル／art＝出土品モデル・CSV・画像／lib＝ライブラリ（lib・coloring と外部の予備）
+//   site＝遺構モデル／art＝出土品モデル・CSV・画像（このアプリの所の画像・モデルも）／lib＝ライブラリ（lib・coloring と外部の予備）
 //   一度読んだファイルは端末に保存し、次からは端末のものを使う（dig_spots.csv とページ本体は、つながる時はネットの最新を使う）
 const Q = new URL(self.location.href).searchParams;
 const SITE = Q.get("site") || "";
@@ -14,8 +14,8 @@ function catOf(url) {
   if (ART.some(b => url.startsWith(b))) return "art";
   if (url.startsWith(BASE)) {
     const p = url.slice(BASE.length).split("?")[0];
-    if (FRESH.includes(p) || p.startsWith("card_artifact/")) return "art";
     if (p.startsWith("lib/") || p.startsWith("coloring/")) return "lib";
+    if (FRESH.includes(p) || /\.(png|jpe?g|webp|glb)$/i.test(p)) return "art";
     return null;
   }
   if (CDN.some(b => url.startsWith(b))) return "lib";

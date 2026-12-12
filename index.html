@@ -891,12 +891,13 @@ if(!/[?&]cardDebug=[123](&|$)/.test(location.search)) document.body.classList.ad
 <div id="digDev" class="qModal">
   <div class="qBox wide">
     <div class="qTitle">🛠 開発パネル：出土品の発掘場所</div>
-    <p class="qNote">地図の番号をドラッグするか、x・z を入力して動かします（遺構モデル上の位置・原寸の m。地図の線は 1m ごと）。動かした場所は すぐゲームに使われますが、ページを読み込み直すと dig_spots.csv の値に戻ります。「CSVを書き出す」で できたファイルを、index.html と同じ場所の dig_spots.csv と置きかえてください。</p>
+    <p class="qNote">地図の番号をドラッグするか、x・y・z を入力して動かします（遺構モデル上の位置・原寸の m。地図の線は 1m ごと）。y（高さ）を空にすると、ゲームの地面の高さになります。動かした場所は すぐゲームに使われますが、ページを読み込み直すと dig_spots.csv の値に戻ります。「CSVを書き出す」で できたファイルを、index.html と同じ場所の dig_spots.csv と置きかえてください。</p>
     <canvas id="digDevMap" width="640" height="640"></canvas>
     <table id="digDevTable"></table>
+    <div id="digDevGround"></div>
     <div id="digDevStatus"></div>
     <div class="qRow"><button type="button" id="digDevExport">⬇ CSVを書き出す</button><button type="button" id="digDevImport">📂 CSVを読み込む</button><input type="file" id="digDevFile" accept=".csv,text/csv" hidden></div>
-    <div class="qRow"><button type="button" id="digDevRevert">↩ dig_spots.csv の値に戻す</button><button type="button" id="digDevDefault">↩ YEAR_CONFIG の値に戻す</button></div>
+    <div class="qRow"><button type="button" id="digDevRevert">↩ dig_spots.csv の値に戻す</button></div>
     <div class="qRow"><button type="button" id="digDevClose">閉じる</button></div>
   </div>
 </div>
@@ -1193,6 +1194,7 @@ html.card-event body > *:not(#tcDebug):not(#tcEvent):not(#tcRank):not(script):no
     #digDevTable th, #digDevTable td{ padding:3px 4px; border-bottom:1px solid rgba(255,255,255,.08); text-align:center; }
     #digDevTable td.nm{ text-align:left; font-size:12px; color:#d9cff5; }
     #digDevTable input{ width:84px; padding:4px; border-radius:6px; border:1px solid #5e8a72; background:#10201a; color:#fff; font-size:13px; }
+    #digDevGround{ font-size:11px; color:#aaa0cc; margin-top:4px; }
     #digDevStatus{ font-size:12px; color:#ffe9a8; min-height:1.3em; margin-top:6px; }
     /* 発掘モデルを見る＝独立パート（上の各種ボタンと区切り線で分離） */
     #mvSection{ width:100%; margin-top:16px; padding-top:14px; border-top:1px solid rgba(180,140,255,.28); }
@@ -4409,7 +4411,7 @@ function recenterFieldHere(){
         const box=new THREE.Box3().setFromObject(siteRoot); const c=box.getCenter(new THREE.Vector3());
         world.position.x += (cw.x - c.x); world.position.z += (cw.z - c.z);   // 中心をプレイヤー現在地へ
         world.updateMatrixWorld(true);
-        if(_sitePhs) _sitePhs.forEach((o,i)=>{ const wp=o.getWorldPosition(new THREE.Vector3()); ARTPOS[i]=new THREE.Vector3(wp.x,GROUND_Y,wp.z); });   // 発掘点を再取得
+        artPosFromPhs();   // 発掘点を再取得
     }
 }
 // 発掘ポイントを矩形内にランダム配置（近すぎない・回転対応）
@@ -4537,19 +4539,11 @@ const YEAR_CONFIG = {
     // ---- ① 年度・遺跡ごとに変わる（毎年差し替え）----
     siteGlbUrl:  "https://www.city.echizen.lg.jp/office/030/021/open-data-echizen_d/fil/00101_kokufuhakkutsu3.glb", // 遺構(サイト)モデルGLBのURL
     assetBase:   "https://echizencity.github.io/opendata/kokufuhakkutsu3/", // CSV・画像の基準URL（末尾は / ）
-    assetSuffix: "_kokufuhakkutsu3",   // 出土品パネル画像PNGの命名サフィックス（例: 40100_kokufuhakkutsu3.png）
     csvUrl:      "",                   // models.csv のURL。空なら assetBase + "models.csv" を使用
     sitePrefix:  "遺構",               // models.csv の name がこの語で始まる行を「遺構」とみなす（遺構2025/2026…）
-    artCount:    8,                    // ゲーム本体の出土品数（発掘点・カード・図鑑が前提とする個数）
-    linkCount:   8,                    // 出土品id↔恐竜idの紐づけ数。idがこれ以上なら最終(linkCount-1)の恐竜に紐づく
-    digSpotsCsv: "dig_spots.csv",      // 出土品の発掘場所のCSV（index.htmlと同階層。no,name,x,z。開発パネルで編集・書き出し）
-    artOrig:     [[-2.7,-0.5],[4.0,2.4],[3.8,-0.7],[3.0,-2.2],[0,-1.5],[3.2,2.2],[-2,-1],[-1.8,1.2]], // digSpotsCsv を読めない時の発掘ポイント（サイトのネイティブ座標。全体リスケールに追従）
-    artOrigFallbackScale: 3,           // サイト未読込時に artOrig をワールド座標へ変換する倍率
+    digSpotsCsv: "dig_spots.csv",      // 出土品のCSV（index.htmlと同階層。名前・モデル・発掘場所・レア度・色・画像。開発パネルで場所を編集・書き出し）
+    digSpotFallbackScale: 3,           // サイト未読込時に 発掘場所（dig_spots.csv の x・z）をワールド座標へ変換する倍率
     siteYOffset: 0,                    // サイトの高さ微調整(m。地面は自動で足元に合わせる)
-    artImgCodes: ["40100","40200","40300","40400","40500","40600","40700","40800"], // 出土品説明パネル画像のコード（→ assetBase+code+assetSuffix+".png"）
-    artRarity:   ["超激レア","激レア","レア","プチレア","プチレア","ノーマル","ノーマル","ノーマル"], // 出土品8種のレア度（index別）
-    artColors:   [0xffd34d,0x6fe3a5,0x7cc4ff,0xff9ad5,0xffa45c,0xb99cff,0x7ff0e0,0xf5f0a0], // 出土品8種のオーラ/パネル色
-    cardDirArt:  "card_artifact/",     // 出土品カード画像フォルダ（index.htmlと同階層）。恐竜・犬種・しばいぬのカードはプログラムで作る（画像ファイルなし）
 
     // ---- 恐竜セット（年度で恐竜が変わる場合はここを差し替え。build は key に対応する build_<key> 関数を使用）----
     // key=内部キー / label=表示名 / cry=鳴き声 / realH=実寸の高さ(m・ホログラムの高さ比に使用)
@@ -4747,30 +4741,26 @@ function applyWorldParams(){
     DIG_REACH  = DIG_REACH_BASE;   // ③黄色距離：VR/AR・スマホ・PC 共通（1.0倍）
 }
 const SITE_Y_OFFSET = YEAR_CONFIG.siteYOffset;   // サイトの高さ微調整(m)
-const ART_ORIG = YEAR_CONFIG.artOrig.map(p=>p.slice());   // 発掘ポイント（サイトのネイティブ座標）。起動時に dig_spots.csv の値に置きかえる
 
 const SITE_GLB   = YEAR_CONFIG.siteGlbUrl;   // 遺構(サイト)モデルGLBのURL
 const IMG_BASE   = YEAR_CONFIG.assetBase;   // CSV・画像の基準URL
-const ART_COUNT  = YEAR_CONFIG.artCount;   // ゲーム本体の出土品数（発掘点・カード・図鑑が前提とする個数）
-// craftARt Go 設定：出土品モデルは models.csv のみを使用（件数は ART_COUNT）。URL/判別語は YEAR_CONFIG から。
+const ART_COUNT  = YEAR_CONFIG.dinos.length;   // 出土品の数（発掘場所は恐竜と共通なので、恐竜と同じ数）
+// models.csv：出土品の説明・関連URLと、遺構の行（出土品のモデル・場所は dig_spots.csv）
 const MV_CFG = {
     csvUrl:     YEAR_CONFIG.csvUrl || (YEAR_CONFIG.assetBase + "models.csv"),   // モデル一覧CSV（path,name,description,url）
     sitePrefix: YEAR_CONFIG.sitePrefix,    // CSVの name がこの語で始まる行を「遺構」とみなす
     showSite:   true,                      // 遺構を一覧末尾に表示（既定オン）
     showUrl:    false                      // 関連URLを表示するか（既定オフ・準備のみ）
 };
-const ART_IMGS   = YEAR_CONFIG.artImgCodes.map(n=>YEAR_CONFIG.assetBase+n+YEAR_CONFIG.assetSuffix+".png");   // 出土品説明パネル画像URL
 // ===== カード画像（1:1.5）=====
 // 恐竜・犬種・しばいぬのカード＝プログラムで作る（TCARD.game。入室前のプリロードで全部作っておく）
-// 出土品のカード＝画像ファイル（card_artifact/cardNN.png）
-const CARD_DIR_ART  = YEAR_CONFIG.cardDirArt;    // 出土品用カード画像フォルダ
+// 出土品のカード＝画像ファイル（dig_spots.csv の card）
 const CARD_LABEL = { dino:"恐竜発掘カード", artifact:"遺跡発掘カード" };   // 作るカードの左上の名称（そのときの発掘対象で決める）
 function cardLabel(){
     let dino=(typeof curTarget!=="undefined" && curTarget==="dino");
     try{ if(LPH.card) dino=true; }catch(_){ }   // ほって かえす：いつも 恐竜を ほる（メイン画面の 発掘対象に よらず「恐竜発掘カード」）
     return CARD_LABEL[dino? "dino" : "artifact"];
 }
-function cardArtifactPath(idx){ return CARD_DIR_ART + "card" + String((idx|0)+1).padStart(2,"0") + ".png"; }   // idx:0始まり → cardXX.png
 // ===== 端末への保存（ダウンロードしたファイル・生成したデータ）=====
 //   一度読んだファイルは端末（Cache Storage）に保存し、次からは端末のものを使う。生成データは IndexedDB（LOCAL_DB）
 //   ページの外から読むもの（画像・ライブラリ）は sw.js（Service Worker）が同じ保存場所を使う
@@ -4797,11 +4787,11 @@ const STORE_LIB_FILES=[
 ];
 const STORE_CATS=[
     { id:"site", label:"🏯 遺構モデル", from:"越前市のサイト（city.echizen.lg.jp）から ダウンロード" },
-    { id:"art",  label:"🏺 出土品モデル・CSV・画像", from:"echizencity.github.io の models.csv・出土品モデル・説明の画像と、このアプリの "+YEAR_CONFIG.digSpotsCsv+"・"+YEAR_CONFIG.cardDirArt },
+    { id:"art",  label:"🏺 出土品モデル・CSV・画像", from:"このアプリの "+YEAR_CONFIG.digSpotsCsv+" と、そこに書いてある 出土品モデル・説明の画像・カードの画像、models.csv" },
     { id:"gen",  label:"🦖 生成データ", from:"この端末で作った 恐竜の形・カードの画像" },
     { id:"lib",  label:"🧩 ライブラリ", from:"このアプリの lib・coloring（three.js・model-viewer・ぬりえ）と ページ本体" },
 ];
-const STORE_EXTRA_ART=new Set();   // models.csv の中の、assetBase 以外の場所のモデル
+const STORE_EXTRA_ART=new Set();   // dig_spots.csv・models.csv に書いてある、assetBase 以外の場所のファイル
 function storeAbs(u){ try{ return new URL(u, location.href).href.split("#")[0]; }catch(_){ return ""; } }
 function storeCacheName(cat){ return "quest-"+cat; }
 function storeCatOf(url){
@@ -4810,7 +4800,7 @@ function storeCatOf(url){
     if(h.startsWith(IMG_BASE) || h===storeAbs(MV_CFG.csvUrl) || STORE_EXTRA_ART.has(h)) return "art";
     if(h.startsWith(APP_BASE)){
         const p=h.slice(APP_BASE.length).split("?")[0];
-        if(p===DIG_SPOTS_FILE || p.startsWith(CARD_DIR_ART)) return "art";
+        if(p===DIG_SPOTS_FILE) return "art";
         if(p.startsWith("lib/") || p.startsWith("coloring/")) return "lib";
         return null;
     }
@@ -4845,10 +4835,9 @@ async function storeUrls(cat){
     if(cat==="lib") return STORE_LIB_FILES.map(storeAbs);
     if(cat==="art"){
         const s=new Set([storeAbs(MV_CFG.csvUrl), storeAbs(DIG_SPOTS_FILE)]);
-        try{ await mvLoadCsvRows(); }catch(_){ }
-        (_mvCsvRows||[]).forEach(r=>{ const u=mvResolveUrl(r.path); if(u) s.add(storeAbs(u)); });
-        ART_IMGS.forEach(u=>s.add(storeAbs(u)));
-        for(let i=0;i<ART_COUNT;i++) s.add(storeAbs(cardArtifactPath(i)));
+        try{ await DIG_SPOTS_P; await mvLoadCsvRows(); }catch(_){ }
+        mvSiteRows().forEach(r=>{ const u=mvResolveUrl(r.path); if(u) s.add(storeAbs(u)); });
+        DIG.rows.forEach((r,i)=>{ [mvResolveUrl(r.model), ART_IMGS[i], ART_CARDS[i]].forEach(u=>{ if(u) s.add(storeAbs(u)); }); });
         return [...s];
     }
     return [];
@@ -4942,10 +4931,22 @@ function openStoreModal(){ const m=document.getElementById("storeModal"); if(!m)
     on("digDevOpen", ()=>{ document.getElementById("storeModal").style.display="none"; openDigDev(); });
 }
 
-// ===== 出土品の発掘場所（dig_spots.csv：no,name,x,z。x・z は遺構モデル上の位置＝原寸の m）=====
-//   読めない時は YEAR_CONFIG.artOrig の値を使う
-const DIG_SPOTS_DEFAULT=ART_ORIG.map(p=>p.slice());
-let DIG_SPOTS_LOADED=DIG_SPOTS_DEFAULT.map(p=>p.slice());
+// ===== 出土品（dig_spots.csv）=====
+//   1行＝1つの出土品。no は 1〜ART_COUNT（発掘場所は恐竜と共通なので、恐竜と同じ数。ぜんぶ必要）
+//   no／name（名前）／model（モデル：assetBase からの場所か URL）／x・y・z（遺構モデル上の位置。原寸の m。y が空なら地面の高さ）
+//   rarity（レア度）／color（オーラ・パネルの色 #rrggbb）／image（説明パネルの画像：assetBase からの場所か URL）／card（カードの画像：index.html からの場所か URL）
+//   読めない時は、出土品を出さない（発掘場所は仮の円の上。恐竜は遊べる）
+const DIG_COLS=["no","name","model","x","y","z","rarity","color","image","card"];
+const DIG_RARITY=["超激レア","激レア","レア","プチレア","ノーマル"];
+const DIG={ rows:[], saved:null, ok:false, err:"" };
+let _mvArtMemo=null;
+const ART_ORIG=Array.from({length:ART_COUNT},(_,i)=>{ const a=i/ART_COUNT*Math.PI*2; return [Math.round(Math.cos(a)*300)/100, null, Math.round(Math.sin(a)*300)/100]; });   // [x,y,z]
+const ART_DY=new Array(ART_COUNT).fill(0);            // 発掘場所の高さ：ゲームの地面からの上下（m。y が空の時・恐竜の時は 0）
+const ART_IMGS=new Array(ART_COUNT).fill("");
+const ART_COLORS=new Array(ART_COUNT).fill(0xffffff);
+const ART_RARITY=new Array(ART_COUNT).fill("ノーマル");
+const ART_CARDS=new Array(ART_COUNT).fill("");
+function cardArtifactPath(idx){ return ART_CARDS[idx|0] || ""; }
 function csvParse(txt){
     const rows=[]; let row=[], f="", q=false;
     txt=txt.replace(/^﻿/,"");
@@ -4960,49 +4961,92 @@ function csvParse(txt){
     return rows;
 }
 function csvCell(v){ v=String(v==null?"":v); return /[",\r\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; }
-function digSpotsFromCsv(txt){   // → [[x,z],…]（ART_COUNT 個。書いていない番号は null）
-    const rows=csvParse(txt); if(rows.length<2) return null;
-    const h=rows[0].map(s=>s.trim().toLowerCase()), ci=n=>h.indexOf(n);
-    const iNo=ci("no"), iX=ci("x"), iZ=ci("z"); if(iNo<0 || iX<0 || iZ<0) return null;
-    const out=new Array(ART_COUNT).fill(null);
-    for(const r of rows.slice(1)){
-        const no=parseInt(r[iNo],10), x=parseFloat(r[iX]), z=parseFloat(r[iZ]);
-        if(no>=1 && no<=ART_COUNT && isFinite(x) && isFinite(z)) out[no-1]=[x,z];
+function digRowsFromCsv(txt){   // → ART_COUNT 行（形が違う時は Error）
+    const t=csvParse(txt); if(t.length<2) throw new Error("行がありません");
+    const h=t[0].map(s=>s.trim().toLowerCase()), col=n=>h.indexOf(n);
+    for(const n of ["no","model","x","z"]) if(col(n)<0) throw new Error("1行目に "+n+" の列がありません");
+    const rows=new Array(ART_COUNT).fill(null);
+    for(const r of t.slice(1)){
+        const g=n=>{ const i=col(n); return i<0 ? "" : String(r[i]==null?"":r[i]).trim(); };
+        const no=parseInt(g("no"),10);
+        if(!(no>=1 && no<=ART_COUNT)) throw new Error("no は 1〜"+ART_COUNT+" にしてください（"+g("no")+"）");
+        if(rows[no-1]) throw new Error("no."+no+" が2行あります");
+        const x=parseFloat(g("x")), z=parseFloat(g("z")), ys=g("y"), y=(ys==="") ? null : parseFloat(ys);
+        if(!isFinite(x) || !isFinite(z) || (y!==null && !isFinite(y))) throw new Error("no."+no+" の x・y・z が数字ではありません");
+        if(!g("model")) throw new Error("no."+no+" の model がありません");
+        const rarity=g("rarity")||"ノーマル"; if(DIG_RARITY.indexOf(rarity)<0) throw new Error("no."+no+" の rarity は "+DIG_RARITY.join("・")+" のどれかにしてください");
+        const color=g("color"); if(color && !/^#?[0-9a-f]{6}$/i.test(color)) throw new Error("no."+no+" の color は #rrggbb にしてください");
+        rows[no-1]={ no, name:g("name"), model:g("model"), x, y, z, rarity, color:color? "#"+color.replace(/^#/,"").toLowerCase() : "#ffffff", image:g("image"), card:g("card") };
     }
-    return out.some(Boolean) ? out : null;
+    const miss=rows.findIndex(r=>!r); if(miss>=0) throw new Error("no."+(miss+1)+" の行がありません（"+ART_COUNT+" 行 必要です）");
+    return rows;
 }
-function setDigSpots(list){ list.forEach((p,i)=>{ if(p && ART_ORIG[i]){ ART_ORIG[i][0]=p[0]; ART_ORIG[i][1]=p[1]; } }); }
+function digCardUrl(p){ p=(p||"").trim(); return p ? storeAbs(p) : ""; }
+function applyDigRows(rows){
+    DIG.rows=rows.map(r=>Object.assign({}, r)); _mvArtMemo=null;
+    rows.forEach((r,i)=>{
+        ART_ORIG[i]=[r.x, r.y, r.z];
+        ART_IMGS[i]=r.image ? mvResolveUrl(r.image) : "";
+        ART_COLORS[i]=parseInt(r.color.slice(1),16);
+        ART_RARITY[i]=r.rarity;
+        ART_CARDS[i]=digCardUrl(r.card);
+        [mvResolveUrl(r.model), ART_IMGS[i], ART_CARDS[i]].forEach(u=>{ if(u) STORE_EXTRA_ART.add(storeAbs(u)); });
+    });
+}
 async function loadDigSpots(){
     try{
-        const r=await assetFetch(DIG_SPOTS_FILE); if(!r.ok) throw new Error("csv "+r.status);
-        const list=digSpotsFromCsv(await r.text()); if(!list) throw new Error("csv の形が ちがいます");
-        setDigSpots(list); DIG_SPOTS_LOADED=ART_ORIG.map(p=>p.slice());
-    }catch(e){ console.warn("[発掘場所] "+DIG_SPOTS_FILE+" を読めないので、YEAR_CONFIG.artOrig を使います", e); }
+        const r=await assetFetch(DIG_SPOTS_FILE); if(!r.ok) throw new Error("読めません（"+r.status+"）");
+        const rows=digRowsFromCsv(await r.text());
+        applyDigRows(rows); DIG.saved=rows; DIG.ok=true;
+    }catch(e){
+        DIG.err=(e && e.message) || String(e);
+        console.warn("[出土品] "+DIG_SPOTS_FILE+" を読めませんでした", e);
+        mvShowCsvError("出土品の いちらん（"+DIG_SPOTS_FILE+"）を よみこめませんでした："+DIG.err);
+    }
 }
 const DIG_SPOTS_P = CARD_ONLY_MODE ? Promise.resolve() : loadDigSpots();
-function digSpotName(i){ const r=(typeof mvArtifactRows==="function")? mvArtifactRows()[i] : null; return (r && r.name) || ("No."+(i+1)); }
-function digSpotsCsv(){ return "no,name,x,z\r\n"+ART_ORIG.map((p,i)=>[i+1, digSpotName(i), +p[0].toFixed(3), +p[1].toFixed(3)].map(csvCell).join(",")).join("\r\n")+"\r\n"; }
+function digSpotName(i){ const r=DIG.rows[i]; return (r && r.name) || ("No."+(i+1)); }
+function digSpotsCsv(){
+    return DIG_COLS.join(",")+"\r\n"+DIG.rows.map((r,i)=>{ const p=ART_ORIG[i];
+        const o=Object.assign({}, r, { no:i+1, x:+p[0].toFixed(3), y:(p[1]==null ? "" : +p[1].toFixed(3)), z:+p[2].toFixed(3) });
+        return DIG_COLS.map(k=>csvCell(o[k])).join(","); }).join("\r\n")+"\r\n";
+}
+function digPhsPlace(){   // 遺構の中の目印を dig_spots.csv の位置へ（y は遺構モデルの高さ＝遺構モデルを上下させた分を足す）
+    if(!_sitePhs) return;
+    const oy=siteRoot ? siteRoot.position.y : 0;
+    _sitePhs.forEach((o,i)=>{ const p=ART_ORIG[i]; o.position.set(p[0], (p[1]==null ? 0 : p[1])+oy, p[2]); o.updateMatrixWorld(true); });
+}
+function artPosFromPhs(){   // 発掘場所（遺構の中の目印）→ ゲームの場所（ARTPOS）と高さ（ART_DY）
+    if(!_sitePhs) return;
+    digPhsPlace();
+    _sitePhs.forEach((o,i)=>{ const wp=o.getWorldPosition(new THREE.Vector3());
+        ARTPOS[i]=new THREE.Vector3(wp.x,GROUND_Y,wp.z);
+        ART_DY[i]=(ART_ORIG[i][1]==null) ? 0 : stage.worldToLocal(wp.clone()).y-GROUND_Y; });
+}
+function digGroundY(){ return world.scale.y ? (GROUND_Y-world.position.y)/world.scale.y-(siteRoot ? siteRoot.position.y : 0) : 0; }   // ゲームの地面の高さ（遺構モデル上の y）
 function applyDigSpots(){
-    if(_sitePhs){ _sitePhs.forEach((o,i)=>{ const p=ART_ORIG[i]; if(p) o.position.set(p[0],0,p[1]); }); if(!GAME.active) rescaleSite(); }
+    if(_sitePhs){ if(!GAME.active) rescaleSite(); else artPosFromPhs(); }
     GAME.siteSpots=null;
     digDevPins(); requestTitleDraw(800);
 }
 
 // ===== 開発パネル：出土品の発掘場所を地図と数値で動かし、CSV に書き出す =====
-const DIGDEV={ open:false, snap:null, M:null, Mi:null, view:null, drag:-1, pins:null };
-function digDevSnapshot(){   // 遺構を真上から見た絵（地図の背景）と、遺構モデル上の位置 ↔ 地図の対応
-    DIGDEV.snap=null; DIGDEV.M=new THREE.Matrix4(); DIGDEV.Mi=new THREE.Matrix4();
-    let box=null;
+//   遺構の絵（地図の背景）は、開いた時に1回だけ作る（同じ倍率なら作り直さない）
+const DIGDEV={ open:false, snap:null, snapKey:"", M:new THREE.Matrix4(), Mi:new THREE.Matrix4(), view:null, drag:-1, pins:null };
+function digDevSnapshot(){
+    const key=siteRoot ? ("site|"+siteMode) : "none";
+    if(DIGDEV.view && DIGDEV.snapKey===key) return;
+    DIGDEV.snapKey=key; DIGDEV.snap=null; DIGDEV.view=null; DIGDEV.M.identity(); DIGDEV.Mi.identity();
     if(siteRoot){
         const par=world.parent, vis=world.visible, sv=siteRoot.visible, S=640;
         const sc=new THREE.Scene(); sc.add(new THREE.HemisphereLight(0xffffff,0x8a8070,2.4));
         let r=null;
         try{
             sc.add(world); world.visible=true; siteRoot.visible=true; sc.updateMatrixWorld(true);
-            box=new THREE.Box3().setFromObject(siteRoot);
+            const box=new THREE.Box3().setFromObject(siteRoot);
             DIGDEV.M.copy(world.matrix); DIGDEV.Mi.copy(world.matrix).invert();
             const sz=box.getSize(new THREE.Vector3());
-            ART_ORIG.forEach(p=>{ const v=new THREE.Vector3(p[0],0,p[1]).applyMatrix4(DIGDEV.M); box.expandByPoint(v); });
+            ART_ORIG.forEach(p=>{ box.expandByPoint(new THREE.Vector3(p[0],0,p[2]).applyMatrix4(DIGDEV.M)); });
             const half=Math.max(box.max.x-box.min.x, box.max.z-box.min.z)*0.55+0.5, cx=(box.min.x+box.max.x)/2, cz=(box.min.z+box.max.z)/2;
             const cam=new THREE.OrthographicCamera(-half, half, half, -half, 0.1, sz.y+2000);
             cam.up.set(0,0,-1); cam.position.set(cx, box.max.y+1000, cz); cam.lookAt(cx, box.max.y, cz);
@@ -5018,24 +5062,24 @@ function digDevSnapshot(){   // 遺構を真上から見た絵（地図の背景
         }
     }
     if(!DIGDEV.view){   // 遺構が無い時：遺構モデル上の位置を そのまま地図にする
-        let m=4; ART_ORIG.forEach(p=>{ m=Math.max(m, Math.abs(p[0])+1, Math.abs(p[1])+1); });
+        let m=4; ART_ORIG.forEach(p=>{ m=Math.max(m, Math.abs(p[0])+1, Math.abs(p[2])+1); });
         DIGDEV.view={ cx:0, cz:0, half:m };
     }
 }
-function digDevToMap(p, W){ const v=new THREE.Vector3(p[0],0,p[1]).applyMatrix4(DIGDEV.M), V=DIGDEV.view; return [ (v.x-(V.cx-V.half))/(2*V.half)*W, (v.z-(V.cz-V.half))/(2*V.half)*W ]; }
+function digDevToMap(x, z, W){ const v=new THREE.Vector3(x,0,z).applyMatrix4(DIGDEV.M), V=DIGDEV.view; return [ (v.x-(V.cx-V.half))/(2*V.half)*W, (v.z-(V.cz-V.half))/(2*V.half)*W ]; }
 function digDevFromMap(px, py, W){ const V=DIGDEV.view, v=new THREE.Vector3(V.cx-V.half+px/W*2*V.half, 0, V.cz-V.half+py/W*2*V.half).applyMatrix4(DIGDEV.Mi); return [ Math.round(v.x*100)/100, Math.round(v.z*100)/100 ]; }
 function digDevDraw(){
-    const cv=document.getElementById("digDevMap"); if(!cv) return;
+    const cv=document.getElementById("digDevMap"); if(!cv || !DIGDEV.view) return;
     const g=cv.getContext("2d"), W=cv.width;
     g.fillStyle="#1d2a1e"; g.fillRect(0,0,W,W);
     if(DIGDEV.snap) g.drawImage(DIGDEV.snap,0,0,W,W);
     g.strokeStyle="rgba(255,255,255,.18)"; g.lineWidth=1;   // 1m ごとの線（遺構モデル上）
     { const a=digDevFromMap(0,0,W), b=digDevFromMap(W,W,W);
       const x0=Math.floor(Math.min(a[0],b[0]))-2, x1=Math.ceil(Math.max(a[0],b[0]))+2, z0=Math.floor(Math.min(a[1],b[1]))-2, z1=Math.ceil(Math.max(a[1],b[1]))+2;
-      for(let x=x0;x<=x1;x++){ const p=digDevToMap([x,z0],W), q=digDevToMap([x,z1],W); g.beginPath(); g.moveTo(p[0],p[1]); g.lineTo(q[0],q[1]); g.stroke(); }
-      for(let z=z0;z<=z1;z++){ const p=digDevToMap([x0,z],W), q=digDevToMap([x1,z],W); g.beginPath(); g.moveTo(p[0],p[1]); g.lineTo(q[0],q[1]); g.stroke(); } }
+      for(let x=x0;x<=x1;x++){ const p=digDevToMap(x,z0,W), q=digDevToMap(x,z1,W); g.beginPath(); g.moveTo(p[0],p[1]); g.lineTo(q[0],q[1]); g.stroke(); }
+      for(let z=z0;z<=z1;z++){ const p=digDevToMap(x0,z,W), q=digDevToMap(x1,z,W); g.beginPath(); g.moveTo(p[0],p[1]); g.lineTo(q[0],q[1]); g.stroke(); } }
     ART_ORIG.forEach((p,i)=>{
-        const [x,y]=digDevToMap(p,W), col="#"+(YEAR_CONFIG.artColors[i]||0xffffff).toString(16).padStart(6,"0");
+        const [x,y]=digDevToMap(p[0],p[2],W), col="#"+(ART_COLORS[i]||0xffffff).toString(16).padStart(6,"0");
         g.beginPath(); g.arc(x,y,15,0,Math.PI*2); g.fillStyle=col; g.fill();
         g.lineWidth=DIGDEV.drag===i?4:2; g.strokeStyle=DIGDEV.drag===i?"#fff":"#1a1208"; g.stroke();
         g.fillStyle="#1a1208"; g.font="bold 16px sans-serif"; g.textAlign="center"; g.textBaseline="middle"; g.fillText(String(i+1),x,y+1);
@@ -5044,61 +5088,71 @@ function digDevDraw(){
 function digDevTable(){
     const t=document.getElementById("digDevTable"); if(!t) return;
     if(!t.childElementCount){
-        t.innerHTML="<tr><th>No.</th><th>出土品</th><th>x</th><th>z</th></tr>";
+        t.innerHTML="<tr><th>No.</th><th>出土品</th><th>x</th><th>y（高さ）</th><th>z</th></tr>";
         ART_ORIG.forEach((p,i)=>{
             const tr=document.createElement("tr");
-            tr.innerHTML='<td>'+(i+1)+'</td><td class="nm"></td><td><input type="number" step="0.05" data-k="0"></td><td><input type="number" step="0.05" data-k="1"></td>';
-            tr.querySelectorAll("input").forEach(inp=>inp.addEventListener("change",()=>{ const v=parseFloat(inp.value); if(!isFinite(v)) return; ART_ORIG[i][+inp.dataset.k]=Math.round(v*1000)/1000; applyDigSpots(); digDevDraw(); }));
+            tr.innerHTML='<td>'+(i+1)+'</td><td class="nm"></td><td><input type="number" step="0.05" data-k="0"></td><td><input type="number" step="0.01" data-k="1" placeholder="地面"></td><td><input type="number" step="0.05" data-k="2"></td>';
+            tr.querySelectorAll("input").forEach(inp=>inp.addEventListener("change",()=>{
+                const k=+inp.dataset.k, s=inp.value.trim(), v=parseFloat(s);
+                if(k===1 && s===""){ ART_ORIG[i][1]=null; }
+                else { if(!isFinite(v)) return; ART_ORIG[i][k]=Math.round(v*1000)/1000; }
+                applyDigSpots(); digDevDraw(); }));
             t.appendChild(tr);
         });
     }
     t.querySelectorAll("tr").forEach((tr,j)=>{ if(!j) return; const i=j-1;
         tr.querySelector(".nm").textContent=digSpotName(i);
-        tr.querySelectorAll("input").forEach(inp=>{ if(document.activeElement!==inp) inp.value=ART_ORIG[i][+inp.dataset.k]; }); });
+        tr.querySelectorAll("input").forEach(inp=>{ if(document.activeElement!==inp){ const v=ART_ORIG[i][+inp.dataset.k]; inp.value=(v==null) ? "" : v; } }); });
+    const gy=document.getElementById("digDevGround"); if(gy) gy.textContent=siteRoot ? ("いまの大きさでの ゲームの地面の高さ：y = "+(Math.round(digGroundY()*1000)/1000)) : "";
 }
 function digDevPins(){   // 開発パネルを開いている間、3D の画面にも 発掘場所の目印を出す
-    if(!DIGDEV.open){ if(DIGDEV.pins){ stage.remove(DIGDEV.pins); DIGDEV.pins=null; } return; }
+    if(!DIGDEV.open){ if(DIGDEV.pins){ stage.remove(DIGDEV.pins); DIGDEV.pins.traverse(o=>{ if(o.geometry) o.geometry.dispose(); if(o.material) o.material.dispose(); }); DIGDEV.pins=null; } return; }
     if(!DIGDEV.pins){
         DIGDEV.pins=new THREE.Group();
-        ART_ORIG.forEach((p,i)=>{ const m=new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.08,1.6,12), new THREE.MeshBasicMaterial({ color:YEAR_CONFIG.artColors[i]||0xffffff })); DIGDEV.pins.add(m); });
+        ART_ORIG.forEach((p,i)=>{ DIGDEV.pins.add(new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.08,1.6,12), new THREE.MeshBasicMaterial({ color:ART_COLORS[i]||0xffffff }))); });
         stage.add(DIGDEV.pins);
     }
-    DIGDEV.pins.children.forEach((m,i)=>{ const a=ARTPOS[i]; m.visible=!!a; if(a) m.position.set(a.x, GROUND_Y+0.8, a.z); });
+    DIGDEV.pins.children.forEach((m,i)=>{ const a=ARTPOS[i]; m.visible=!!a; if(a){ m.material.color.setHex(ART_COLORS[i]||0xffffff); m.position.set(a.x, GROUND_Y+ART_DY[i]+0.8, a.z); } });
 }
 function digDevStatus(t){ const s=document.getElementById("digDevStatus"); if(s) s.textContent=t||""; }
+function digDevRefresh(){ digDevTable(); digDevDraw(); }
 function openDigDev(){
     const m=document.getElementById("digDev"); if(!m) return;
     DIGDEV.open=true; m.style.display="flex";
-    digDevSnapshot(); digDevTable(); digDevDraw(); digDevPins(); digDevStatus("");
+    digDevSnapshot(); digDevRefresh(); digDevPins();
+    digDevStatus(DIG.ok ? "" : DIG_SPOTS_FILE+" を読めませんでした（"+DIG.err+"）。CSV を読み込んでください");
 }
 function closeDigDev(){ DIGDEV.open=false; DIGDEV.drag=-1; const m=document.getElementById("digDev"); if(m) m.style.display="none"; digDevPins(); requestTitleDraw(600); }
 {
     const cv=document.getElementById("digDevMap");
     const at=e=>{ const r=cv.getBoundingClientRect(); return [ (e.clientX-r.left)/r.width*cv.width, (e.clientY-r.top)/r.height*cv.height ]; };
     if(cv){
-        cv.addEventListener("pointerdown", e=>{ const [x,y]=at(e); let best=-1, bd=24*24;
-            ART_ORIG.forEach((p,i)=>{ const q=digDevToMap(p,cv.width), d=(q[0]-x)**2+(q[1]-y)**2; if(d<bd){ bd=d; best=i; } });
+        cv.addEventListener("pointerdown", e=>{ if(!DIGDEV.view || !DIG.rows.length) return; const [x,y]=at(e); let best=-1, bd=24*24;
+            ART_ORIG.forEach((p,i)=>{ const q=digDevToMap(p[0],p[2],cv.width), d=(q[0]-x)**2+(q[1]-y)**2; if(d<bd){ bd=d; best=i; } });
             if(best<0) return; DIGDEV.drag=best; cv.setPointerCapture(e.pointerId); e.preventDefault(); digDevDraw(); });
         cv.addEventListener("pointermove", e=>{ if(DIGDEV.drag<0) return; const [x,y]=at(e), v=digDevFromMap(x,y,cv.width);
-            ART_ORIG[DIGDEV.drag][0]=v[0]; ART_ORIG[DIGDEV.drag][1]=v[1]; digDevTable(); digDevDraw(); });
-        const up=()=>{ if(DIGDEV.drag<0) return; DIGDEV.drag=-1; applyDigSpots(); digDevTable(); digDevDraw(); };
+            ART_ORIG[DIGDEV.drag][0]=v[0]; ART_ORIG[DIGDEV.drag][2]=v[1]; digDevRefresh(); });
+        const up=()=>{ if(DIGDEV.drag<0) return; DIGDEV.drag=-1; applyDigSpots(); digDevRefresh(); };
         cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
     }
     const on=(id,fn)=>{ const e=document.getElementById(id); if(e) e.addEventListener("click", fn); };
     on("digDevClose", closeDigDev);
     on("digDevExport", ()=>{
+        if(!DIG.rows.length){ digDevStatus("書き出す出土品がありません（CSV を読み込んでください）"); return; }
         const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["﻿"+digSpotsCsv()], { type:"text/csv" }));
         a.download=DIG_SPOTS_FILE.split("/").pop(); document.body.appendChild(a); a.click(); a.remove();
         setTimeout(()=>URL.revokeObjectURL(a.href), 10000);
-        digDevStatus(a.download+" を書き出しました。index.html と同じ場所の "+DIG_SPOTS_FILE+" と置きかえると、次から この場所になります");
+        digDevStatus(a.download+" を書き出しました。index.html と同じ場所の "+DIG_SPOTS_FILE+" と置きかえると、次から この内容になります");
     });
     on("digDevImport", ()=>{ const f=document.getElementById("digDevFile"); if(f){ f.value=""; f.click(); } });
     const fi=document.getElementById("digDevFile");
     if(fi) fi.addEventListener("change", async ()=>{ const f=fi.files && fi.files[0]; if(!f) return;
-        const list=digSpotsFromCsv(await f.text()); if(!list){ digDevStatus("CSV を読めませんでした（1行目に no,x,z が必要です）"); return; }
-        setDigSpots(list); applyDigSpots(); digDevSnapshot(); digDevTable(); digDevDraw(); digDevStatus(f.name+" を読み込みました（まだ書き出していません）"); });
-    on("digDevRevert", ()=>{ setDigSpots(DIG_SPOTS_LOADED); applyDigSpots(); digDevSnapshot(); digDevTable(); digDevDraw(); digDevStatus(DIG_SPOTS_FILE+" の値に戻しました"); });
-    on("digDevDefault", ()=>{ setDigSpots(DIG_SPOTS_DEFAULT); applyDigSpots(); digDevSnapshot(); digDevTable(); digDevDraw(); digDevStatus("YEAR_CONFIG.artOrig の値に戻しました"); });
+        let rows; try{ rows=digRowsFromCsv(await f.text()); }catch(e){ digDevStatus("CSV を読めませんでした："+e.message); return; }
+        applyDigRows(rows); applyDigSpots(); digDevRefresh();
+        digDevStatus(f.name+" を読み込みました（モデル・画像の変更は、置きかえて読み込み直した時に使われます）"); });
+    on("digDevRevert", ()=>{
+        if(!DIG.saved){ digDevStatus(DIG_SPOTS_FILE+" を読めていないので、戻せません"); return; }
+        applyDigRows(DIG.saved); applyDigSpots(); digDevRefresh(); digDevStatus(DIG_SPOTS_FILE+" の値に戻しました"); });
 }
 function cardRef(target, idx, paint){     // target:"dino"/"dog"/"artifact"・idx:0始まり → 作るカード {kind,key}（出土品は null＝画像ファイル）
     if(target==="dino"){ const d=(typeof DINOS!=="undefined")? spotDino(idx) : null; if(!d) return null;
@@ -5770,7 +5824,8 @@ function onSiteLoaded(gltf){
     siteRoot = gltf.scene;
     siteRoot.rotation.y = THREE.MathUtils.degToRad(-90);   // 元と同じ向き
     world.add(siteRoot);
-    _sitePhs = ART_ORIG.map(([x,z])=>{ const o=new THREE.Object3D(); o.position.set(x,0,z); world.add(o); return o; });
+    siteRoot.userData.baseY=siteRoot.position.y;
+    _sitePhs = ART_ORIG.map(()=>{ const o=new THREE.Object3D(); world.add(o); return o; });
     rescaleSite();   // 倍率に応じてフィット
     siteReady=true; updateSiteVis(); applySiteAlpha(); requestTitleDraw(1000);   // 遺跡が出たのでタイトルの裏を描き直す（透過率も当てる）
     preloadEverything(()=>{ document.body.classList.remove("loading"); });   // 恐竜①②③を事前生成し終えてから開始可能に
@@ -5782,19 +5837,20 @@ function onSiteFailed(e){ console.warn("site load failed", e); _siteFailed=true;
 if(!CARD_ONLY_MODE){   // カードだけの画面では遺跡を読まない（恐竜の事前生成もしない）。発掘場所（dig_spots.csv）を読んでから置く
     Promise.all([assetFetch(SITE_GLB).then(r=>{ if(!r.ok) throw new Error("site "+r.status); return r.arrayBuffer(); }), DIG_SPOTS_P])
         .then(([buf])=>new Promise((res,rej)=>gltfLoader.parse(buf, SITE_GLB.replace(/[^/]*$/,""), res, rej)))
-        .then(onSiteLoaded, onSiteFailed);
+        .then(onSiteLoaded, e=>DIG_SPOTS_P.then(()=>onSiteFailed(e)));
 }
 // サイトを siteMode の倍率でフィットし直し、発掘位置・フィールド半径・地面高さ・寸法を再計算
 function rescaleSite(){
     if(!siteRoot || !_sitePhs) return;
     const fit = siteMode;   // 1倍=原寸 / N倍=N
+    siteRoot.position.y = siteRoot.userData.baseY||0;   // 何度 呼んでも同じ結果になるように、遺構の上下を元に戻してから合わせる
     world.position.set(0,0,0); world.scale.setScalar(fit); world.updateMatrixWorld(true);
     let box=new THREE.Box3().setFromObject(siteRoot);
     const center=box.getCenter(new THREE.Vector3());
     { const wsz=box.getSize(new THREE.Vector3()); SITE_X=wsz.x; SITE_Z=wsz.z; }
     world.position.x-=center.x; world.position.z-=center.z; world.position.y-=box.min.y; world.updateMatrixWorld(true);
     let maxR=0;
-    _sitePhs.forEach((o,i)=>{ const wp=o.getWorldPosition(new THREE.Vector3()); ARTPOS[i]=new THREE.Vector3(wp.x,GROUND_Y,wp.z); maxR=Math.max(maxR,Math.hypot(wp.x,wp.z)); });
+    artPosFromPhs(); ARTPOS.forEach(p=>{ if(p) maxR=Math.max(maxR,Math.hypot(p.x,p.z)); });
     FIELD_R = Math.max(6, maxR+3);
     const rc=new THREE.Raycaster(), down=new THREE.Vector3(0,-1,0);
     const samples=[[0,0]].concat(ARTPOS.map(p=>[p.x,p.z])); const gridR=Math.min(FIELD_R-1, maxR+1);
@@ -5812,6 +5868,7 @@ function rescaleSite(){
     // 倍率に応じてサイトモデルだけ下げる（原寸=0、2倍=-0.2…5倍=-0.8m）。発掘点(ARTPOS)は不変
     const drop = Math.max(0, (siteMode-1)*0.2);
     if(drop>0){ siteRoot.position.y -= drop/fit; world.updateMatrixWorld(true); }
+    artPosFromPhs();   // 高さは 地面を合わせ終わってから
     applyWorldParams();   // 歩行速度・相棒距離などをワールドサイズに合わせる
 }
 function afterSite(cb){ if(siteReady) cb(); else { const iv=setInterval(()=>{ if(siteReady){ clearInterval(iv); cb(); } }, 100); } }
@@ -5819,7 +5876,7 @@ function afterSite(cb){ if(siteReady) cb(); else { const iv=setInterval(()=>{ if
 /* ── アーティファクトGLB（8種）を事前ロード（非表示で保持） ── */
 const artModels = new Array(8).fill(null);
 // ===== 出土品↔恐竜の紐づけ数（=LINK_COUNT）。出土品idがこれ以上なら最終(LINK_COUNT-1)の恐竜に紐づく。恐竜が増えたら値を上げる =====
-const LINK_COUNT = YEAR_CONFIG.linkCount;
+const LINK_COUNT = ART_COUNT;
 function linkedDinoIdx(i){ return Math.max(0, Math.min(i|0, LINK_COUNT-1)); }
 
 // ===== craftARt Go: models.csv 読み込み（ゲーム本体・モーダル共用）=====
@@ -5839,7 +5896,13 @@ async function mvLoadCsvRows(){
     return _mvCsvLoading;
 }
 function mvIsSiteRow(r){ const pre=(typeof MV_CFG!=="undefined" && MV_CFG.sitePrefix)?MV_CFG.sitePrefix:"遺構"; return (((r&&r.name)||"").trim().indexOf(pre)===0); }
-function mvArtifactRows(){ return (_mvCsvRows||[]).filter(r=>!mvIsSiteRow(r)); }   // 「遺構」以外＝出土品行
+function mvArtifactRows(){   // 出土品（dig_spots.csv の順）。説明・関連URLは models.csv の同じモデルの行から
+    if(_mvArtMemo && _mvArtMemo.csv===_mvCsvRows) return _mvArtMemo.rows;
+    const csv=(_mvCsvRows||[]).filter(r=>!mvIsSiteRow(r));
+    const rows=DIG.rows.map(r=>{ const u=storeAbs(mvResolveUrl(r.model)), m=csv.find(c=>storeAbs(mvResolveUrl(c.path))===u);
+        return { path:r.model, name:r.name || (m && m.name) || "", description:(m && m.description) || "", url:(m && m.url) || "" }; });
+    _mvArtMemo={ csv:_mvCsvRows, rows }; return rows;
+}
 function mvSiteRows(){ return (_mvCsvRows||[]).filter(mvIsSiteRow); }
 function mvResolveUrl(path){ const p=(path||"").trim(); if(!p) return ""; if(/^https?:/i.test(p)) return p; return (typeof IMG_BASE!=="undefined"?IMG_BASE:"")+p.replace(/^\.?\//,""); }
 
@@ -5917,10 +5980,8 @@ async function loadArtifactRoot(fullUrl, MAX){
     return root;
 }
 
-// 出土品モデル：models.csv の出土品行(path=フル版)のみを読み、1024に縮小して使用（ART_FILES/_small は使わない）。
-// CSV取得失敗時はフォールバックせず、簡易メッセージを表示。
+// 出土品を読めなかった時の知らせ（画面の下）
 function mvShowCsvError(msg){
-    msg = msg || "モデルの いちらんを よみこめませんでした。インターネットに つながって いるか たしかめてね。";
     let el=document.getElementById("mvCsvErr");
     if(!el){ el=document.createElement("div"); el.id="mvCsvErr";
         el.style.cssText="position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:13000;"
@@ -5929,12 +5990,15 @@ function mvShowCsvError(msg){
         document.body.appendChild(el); }
     el.textContent=msg; el.style.display="block";
 }
+// 出土品モデル：dig_spots.csv の model を読み、1024に縮小して使用
 (async function loadArtifacts(){
     if(CARD_ONLY_MODE) return;   // カードだけの画面では出土品を読まない
     document.body.classList.add("preloading");   // 出土品ロード完了まで入室不可
     let arts=[];
-    try{ await mvLoadCsvRows(); arts=mvArtifactRows(); }catch(_){ }
-    if(!arts.length){ mvShowCsvError(); ARTIFACTS_DONE=true; _maybeFinishPreload(); return; }   // CSV失敗でもゲートは解放（メッセージのみ）
+    await DIG_SPOTS_P;
+    try{ await mvLoadCsvRows(); }catch(_){ }
+    arts=mvArtifactRows();
+    if(!arts.length){ ARTIFACTS_DONE=true; _maybeFinishPreload(); return; }   // dig_spots.csv を読めない時も ゲートは解放（メッセージは loadDigSpots）
     const applyModel=(o,idx)=>{ if(!o) return;
         const box=new THREE.Box3().setFromObject(o);
         const size=box.getSize(new THREE.Vector3());
@@ -5942,7 +6006,7 @@ function mvShowCsvError(msg){
         o.scale.setScalar(fit); o.visible=false; stage.add(o); artModels[idx]=o; };
     let failed=0;
     await Promise.all(Array.from({length:ART_COUNT},(_,idx)=>idx).map(async (idx)=>{
-        const row=arts[idx]; const url=row?mvResolveUrl(row.path):"";   // CSVの出土品行のみ
+        const row=arts[idx]; const url=row?mvResolveUrl(row.path):"";
         if(!url){ failed++; return; }
         try{ applyModel(await loadArtifactRoot(url, 1024), idx); }catch(_){ failed++; }
     }));
@@ -7605,7 +7669,7 @@ function pickSpotIdx(){
     const fwd=new THREE.Vector3(0,0,-1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
     fwd.y=0; if(fwd.lengthSq()<1e-6) fwd.set(0,0,-1); fwd.normalize();
     const scored=avail.map(i=>{
-        const p=ARTPOS[i] || new THREE.Vector3(ART_ORIG[i][0]*YEAR_CONFIG.artOrigFallbackScale, 0, ART_ORIG[i][1]*YEAR_CONFIG.artOrigFallbackScale);
+        const p=ARTPOS[i] || new THREE.Vector3(ART_ORIG[i][0]*YEAR_CONFIG.digSpotFallbackScale, 0, ART_ORIG[i][2]*YEAR_CONFIG.digSpotFallbackScale);
         const to=new THREE.Vector3(p.x-camPos.x, 0, p.z-camPos.z);
         const dist=Math.max(0.001, to.length());
         const dot=to.clone().normalize().dot(fwd);            // 1=正面, -1=真後ろ
@@ -7625,7 +7689,7 @@ function spawnTarget(tier, forcedIdx=null){
     if(forcedIdx!=null){ idx = ((forcedIdx%8)+8)%8; }
     else { idx = pickSpotIdx(); if(idx==null) return null; }
     const d = difficulty(7 - spotDinoIdx(idx));   // 難易度はIDで決定（8たいまで ためる の たんけん＝その ばしょの恐竜の番号）：IDが小さいほど難しい（信頼度↓・発掘回数↑）。得点用の t.tier は idx のまま温存
-    const pos = (ARTPOS[idx] || new THREE.Vector3(ART_ORIG[idx][0]*YEAR_CONFIG.artOrigFallbackScale, GROUND_Y, ART_ORIG[idx][1]*YEAR_CONFIG.artOrigFallbackScale)).clone();
+    const pos = (ARTPOS[idx] || new THREE.Vector3(ART_ORIG[idx][0]*YEAR_CONFIG.digSpotFallbackScale, GROUND_Y, ART_ORIG[idx][2]*YEAR_CONFIG.digSpotFallbackScale)).clone();
     pos.y = GROUND_Y;
     if(customWorldOn()){   // 矩形ワールド：ランダム配置（無ければ生成）
         if(!GAME.customSpots) regenerateCustomSpots();
@@ -7634,12 +7698,13 @@ function spawnTarget(tier, forcedIdx=null){
         if(!GAME.siteSpots) regenerateSiteRandomSpots();
         const s=GAME.siteSpots && GAME.siteSpots[idx]; if(s) pos.copy(s);
     }
+    else if(curTarget!=="dino" && ARTPOS[idx]) pos.y=GROUND_Y+ART_DY[idx];   // 出土品：dig_spots.csv の高さ
     const marker = makeMarker(); marker.position.copy(pos); marker.scale.multiplyScalar(ldigPlaying() ? 1 : fieldScale());   // たんけん中は どの さがしかたも同じ大きさ
     // ボクセルの「掘れるブロック」＋照準時の枠線
     const fs=ldigPlaying() ? TABAR_CFG.digBlockFs : Math.min(1.0, fieldScale())*0.9;   // たんけん中は「そのばで ぐるっと」と同じ大きさ（さがす ばしょの ひろさで変えない）    // ブロックの一辺を1.5倍。あたり判定もこのブロックで拡大（カードを さがす：カードと同じくらい）
     const block=new THREE.Mesh(new THREE.BoxGeometry(DIG_BLOCK*fs, DIG_BLOCK*0.7*fs, DIG_BLOCK*fs),
         new THREE.MeshStandardMaterial({color:0x6b5236, roughness:1, transparent:true, opacity:0, depthWrite:false}));
-    block.position.set(pos.x, GROUND_Y+DIG_BLOCK*0.35*fs, pos.z); stage.add(block);
+    block.position.set(pos.x, pos.y+DIG_BLOCK*0.35*fs, pos.z); stage.add(block);
     block.userData.hitR = DIG_BLOCK*fs*1.1;   // ④右手道具の当たり：一辺×1.1（中心からの半径）かつ③黄色
     const outline=new THREE.LineSegments(
         new THREE.EdgesGeometry(new THREE.BoxGeometry(DIG_BLOCK*1.02*fs, DIG_BLOCK*0.72*fs, DIG_BLOCK*1.02*fs)),
@@ -8727,21 +8792,22 @@ function excavate(t, byPlayer){
     if(GAME.digTarget==="dino"){
         revealDino(t.idx, t.pos, auraColor);       // 恐竜：オーラなし。岩→卵→孵化→恐竜
     } else {
+        const dy=t.pos.y-GROUND_Y;   // dig_spots.csv の高さ
         const _artDrop=(typeof renderer!=="undefined" && renderer.xr && worldScaleXR())?0.25:0;   // VR/ARのみ出土品・名称パネル・オーラ光球を25cm下げる
         const aura = addAura(t.idx, t.pos);     // 出土品：脈動オーラあり
         if(_artDrop && aura && aura.glow) aura.glow.position.y -= _artDrop;   // 出土品を下げて置く分、オーラ光球も下げる（足元の輪は地面のまま）
         const model = artModels[t.idx];
         if(model){
             model.visible=true;
-            model.position.set(t.pos.x, GROUND_Y, t.pos.z);
+            model.position.set(t.pos.x, t.pos.y, t.pos.z);
             { const cp=camera.getWorldPosition(new THREE.Vector3()); model.rotation.set(0, Math.atan2(cp.x-t.pos.x, cp.z-t.pos.z), 0); }   // 正面をプレイヤーへ向けてから回転開始
             model.scale.setScalar( artScale() );   // 全環境：サイト/ワールド寸法に比例
-            popAnims.push({ obj:model, x:t.pos.x, z:t.pos.z, startY:GROUND_Y, peakY:ARTIFACT_POP_Y+0.35-_artDrop, endY:popY()-_artDrop, t:0, dur:1.0 });
+            popAnims.push({ obj:model, x:t.pos.x, z:t.pos.z, startY:t.pos.y, peakY:ARTIFACT_POP_Y+0.35-_artDrop+dy, endY:popY()-_artDrop+dy, t:0, dur:1.0 });
             // 名称ラベル（恐竜と同様にモデルの下側・全モード）
             if(model.userData.nameLabel) stage.remove(model.userData.nameLabel);
             const _an=(function(){ const r=(typeof mvArtifactRows==="function")?mvArtifactRows():[]; return (r[t.idx] && r[t.idx].name) ? r[t.idx].name : ("出土品 No."+String(t.idx+1).padStart(2,"0")); })();
             const _als=fieldScale(); const _alw=0.54*_als; const _alab=makeLabelSprite(_an, auraColor, _alw, 0); const _alh=_alw*96/256;
-            _alab.position.set(t.pos.x, popY()-0.1-_alh/2-_artDrop, t.pos.z); if(typeof TABAR!=="undefined" && TABAR.on){ _alab.renderOrder=450; }   // タブレットAR：深度テストは有効のまま
+            _alab.position.set(t.pos.x, popY()-0.1-_alh/2-_artDrop+dy, t.pos.z); if(typeof TABAR!=="undefined" && TABAR.on){ _alab.renderOrder=450; }   // タブレットAR：深度テストは有効のまま
             stage.add(_alab); model.userData.nameLabel=_alab;
         }
         showInfoPanel(t.idx, t.pos, aura.color, ART_IMGS[t.idx]);
@@ -8777,7 +8843,6 @@ function excavate(t, byPlayer){
 
 /* ===================================================== * 出土品のオーラ（発掘後ずっと光る）＋ 説明パネルとの関連づけ * ===================================================== */
 // 出土品ごとの色（パネルの帯・つなぐ線と共通にして対応を分かりやすく）
-const ART_COLORS = YEAR_CONFIG.artColors;   // 出土品のオーラ/パネル色
 // 放射グラデーションのオーラ用テクスチャ（中心は透明＝出土品がはっきり見える）
 const auraTex = (function(){
     const cv=document.createElement("canvas"); cv.width=cv.height=128;
@@ -8805,7 +8870,7 @@ function addAura(idx, pos){
     const ring=new THREE.Mesh(new THREE.RingGeometry(0.35,0.5,32),
         new THREE.MeshBasicMaterial({color, transparent:true, opacity:0.55, side:THREE.DoubleSide, depthWrite:false}));
     ring.rotation.x=-Math.PI/2; ring.position.y=0.03; g.add(ring);
-    g.position.set(pos.x, GROUND_Y, pos.z);
+    g.position.set(pos.x, pos.y, pos.z);
     stage.add(g);
     const a={ group:g, glow, ring, color, idx, phase:Math.random()*Math.PI*2 };
     auras.push(a); return a;
@@ -8845,7 +8910,7 @@ function showInfoPanel(idx, pos, color, imgUrl){
         const _lblMul = isXR ? 0.5 : 1.0;   // No.ラベル：VR/ARは半分
         const _lblW=(PANEL_BASE_H*fieldScale()*0.5)*ratio*0.5*_lblMul;
         grp.add(makeLabelSprite("No."+String(idx+1).padStart(2,"0"), color, _lblW, h*0.5+0.12*panelMul));
-        grp.position.set(px, GROUND_Y + 1.4*fieldScale() + h*0.6, pz);   // 発掘ポイントの真上・モデルより上へ
+        grp.position.set(px, pos.y + 1.4*fieldScale() + h*0.6, pz);   // 発掘ポイントの真上・モデルより上へ
         grp.userData.idx=idx;
         grp.userData.width=w; grp.userData.height=h; grp.userData.spot=pos.clone();
         stage.add(grp); infoPanels.push(grp);
@@ -8890,7 +8955,7 @@ function updatePanelScale(){
         p.scale.setScalar(s);
         const h=(p.userData.height||PANEL_BASE_H)*s;
         const lift = isVR ? 0.7/3 : 0.7;   // VR/ARは線1/3、PC/スマホは0.7
-        p.position.y = popY() + lift + h*0.5;
+        p.position.y = popY() + lift + h*0.5 + (p.userData.spot ? p.userData.spot.y-GROUND_Y : 0);
     });
     applyArtInfoVis();   // 表示/非表示（既定：非表示）を反映
 }
@@ -10171,7 +10236,6 @@ function updateRevealFX3D(){
         fx.flash.scale.setScalar(1+t*(fx.lv>=4?9:6)); fx.flash.material.opacity=0.85*(1-t);   // 3倍まで速く広がる
     }
 }
-const ART_RARITY = YEAR_CONFIG.artRarity;   // 出土品のindex別レア度
 function cardRarityOf(idx){
     if(curTarget==="dino"){ const k=(typeof DINOS!=="undefined"&&spotDino(idx))?spotDino(idx).key:null; return (k&&COMPANIONS[k])?COMPANIONS[k].rarity:"ノーマル"; }
     return ART_RARITY[idx] || "ノーマル";
@@ -10253,7 +10317,7 @@ function chTurn1DinoIdxs(){ const a=[]; const N=(typeof DINOS!=="undefined")?DIN
 function chTurn1Idxs(){ if(curTarget==="dino"){ const n=chTurn1DinoIdxs(); if(n.length>=5) return n.slice(0,5); if(n.length) return n; } return [0,1,2,3,4]; }
 function moveTargetTo(t, p){   // 生成済みターゲットを指定座標へ（1ターン目のプレイヤー近傍配置用）
     if(!t) return; t.pos.copy(p); if(t.marker) t.marker.position.copy(p);
-    const fs=t.fs||1; if(t.block){ t.block.position.set(p.x, GROUND_Y+DIG_BLOCK*0.35*fs*(t.block.scale.y||1), p.z); if(t.outline) t.outline.position.copy(t.block.position); }   // 掘りかけ（低くなった）ブロックは その高さのまま動かす
+    const fs=t.fs||1; if(t.block){ t.block.position.set(p.x, p.y+DIG_BLOCK*0.35*fs*(t.block.scale.y||1), p.z); if(t.outline) t.outline.position.copy(t.block.position); }   // 掘りかけ（低くなった）ブロックは その高さのまま動かす
 }
 function chWeightedRarity(center){   // 中心60%・隣±20%（端は中心へ寄せる）でレア度を抽選
     const oi=RARITY_ORDER.indexOf(center); if(oi<0) return center;
@@ -11002,7 +11066,7 @@ function doDig(t){
         const s=0.45+0.55*left;
         t.block.userData.baseS=s;
         t.block.scale.set(s, Math.max(0.25, left), s);
-        t.block.position.y = GROUND_Y + DIG_BLOCK*0.35*(t.fs||1)*Math.max(0.25, left);
+        t.block.position.y = t.pos.y + DIG_BLOCK*0.35*(t.fs||1)*Math.max(0.25, left);
         if(t.outline){ t.outline.scale.copy(t.block.scale); t.outline.position.copy(t.block.position); }
     }
     if(t.progress>=t.digNeed){
@@ -13618,7 +13682,7 @@ renderer.setAnimationLoop((_t, _xrFrame)=>{
         const spot=p.userData.spot; if(!spot) return;
         const h=(p.userData.height||PANEL_BASE_H)*p.scale.y;
         const pos=link.geometry.attributes.position;
-        pos.setXYZ(0, spot.x, popY()+0.15, spot.z);       // 出土品側
+        pos.setXYZ(0, spot.x, popY()+0.15+spot.y-GROUND_Y, spot.z);       // 出土品側
         pos.setXYZ(1, p.position.x, p.position.y-h*0.5, p.position.z); // パネル下端
         pos.needsUpdate=true; link.geometry.computeBoundingSphere();
     });
@@ -15002,7 +15066,7 @@ function tabarBuildSiteBorder(){   // カスタムワールドは既存の field
     }
     stage.add(g); TABAR.siteBorder=g;
 }
-/* ---- たんけん「🃏 カードを さがす」（案2）----
+/* ---- たんけん「🃏 カードを さがす」----
  *   床に置いた きょうりゅうカード（No.1〜8＝マーカー 20〜27。ほって かえす と同じカード）が発掘ポイントになる。
  *   カメラ映像からカードを探し、見えたカードの場所＝「画面上のカードの向きの光線が床（持つ高さの下）に当たる所」に発掘ポイントを動かす。
  *   歩いた距離は測らない（センサー方式）ので、カードが映るたびに場所を決め直す（ずれがたまらない）。映っていない まだ見つけていないポイントは遠くに置く（反応しない）。
@@ -15508,7 +15572,7 @@ function ldigBuddyKey(){   // 表示中のモデル → 相棒のキー（恐竜
 }
 
 /* =====================================================
- * たんけん「⛏ ほって かえす」（案4）：砂や箱から手で掘り出した「きょうりゅうカード」を映すと、恐竜が卵から生まれる
+ * たんけん「⛏ ほって かえす」：砂や箱から手で掘り出した「きょうりゅうカード」を映すと、恐竜が卵から生まれる
  * ・ARモデル画面のまま進む（タブレットARの準備画面には行かない）。カードは「どの恐竜か」を知らせるだけ（No.1〜8＝恐竜の順。マーカー番号 20〜27）
  * ・卵の出方は「ARで おおきく みる」と同じ（Android＝床を見つけて手前の端2m先／iPhone・iPad＝ななめ まえに向けたら2m先）
  * ・恐竜の大きさは「たんけんの じゅんび」で選ぶ（ほんものの おおきさ＝実寸大（既定）／ARで おおきく みる と同じ）：liteDinoScale
@@ -15941,7 +16005,7 @@ function ldigOpen(){ if(!LITE.active || LDIG.on || !ldigBuddyKey()) return;   //
     LDIG.plan=null;   // はっくつする 8たい（みほんで うめる種類・カードの番号の ならび）は ひらくたびに きめなおす
     ldigPaint(); lph$("lphDig").classList.add("on"); }   // 説明（さがしかたで変わる）は ldigPaint で書く
 function ldigClose(){ const d=lph$("lphDig"); if(d) d.classList.remove("on"); }
-function tabarCamOnly(sup){   // 案1・案2 を カメラ＋センサーで動かすか（iPhone・iPad／ARCore が無い／カメラ＋センサーを選んだ／ARCore でカードを読めなかった）
+function tabarCamOnly(sup){   // そのばで ぐるっと・カードを さがす を カメラ＋センサーで動かすか（iPhone・iPad／ARCore が無い／ARCore でカードを読めなかった）
     if(!(tabarRound() || tabarCard())) return false;
     return !(sup && sup.webxr && LDIG.arRun!=="camera");
 }
@@ -16367,7 +16431,7 @@ const KID={ on:false, dict:{"確認": "かくにん", "発掘中": "はっくつ
     if(P){ for(const f of ["fillText","strokeText"]){ const o=P[f]; P[f]=function(t, ...a){ return o.call(this, KID.on ? kidText(t) : t, ...a); }; }
         const mt=P.measureText; P.measureText=function(t){ return mt.call(this, KID.on ? kidText(t) : t); }; }
 })();
-function kidKeepRe(){   // 出土品の名前（models.csv）：ひらがなに しない（土師器 → 「つち師器」に ならないように）
+function kidKeepRe(){   // 出土品の名前（dig_spots.csv）：ひらがなに しない（土師器 → 「つち師器」に ならないように）
     const rows=(typeof mvArtifactRows==="function") ? mvArtifactRows() : [];
     if(KID.keepN===rows.length) return KID.keepRe; KID.keepN=rows.length;
     const names=[...new Set(rows.map(r=>(r.name||"").trim()).filter(n=>/[一-龥々]/.test(n)))].sort((a,b)=>b.length-a.length).map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"));
@@ -16508,25 +16572,24 @@ addEventListener("resize",()=>{
     let artQuality="small";   // 出土品の画質：small(軽い=1024) / mid(普通=2048) / hi(きれい=3072)。既定は軽い
     let dinoSize="fit";       // 恐竜のサイズ：fit(補正後=小さい) / raw(補正前=大きい)
 
-    // ▼ craftARt Go：models.csv（名称/説明/関連URL）を読み込み、出土品に付与
+    // ▼ craftARt Go：出土品（dig_spots.csv）に models.csv の説明・関連URLを付ける
     let csvRows=null;
     async function loadCsvRows(){
         if(csvRows) return csvRows;
-        try{ csvRows = await mvLoadCsvRows(); }catch(_){ csvRows=[]; }   // ゲーム本体と共用（二重fetch回避）
+        try{ await DIG_SPOTS_P; csvRows = await mvLoadCsvRows(); }catch(_){ csvRows=[]; }   // ゲーム本体と共用（二重fetch回避）
         classifyCsv(); return csvRows;
     }
-    // CSVを「出土品」と「遺構」に分類（name が sitePrefix で始まる行＝遺構）
+    // 出土品＝dig_spots.csv の順／遺構＝models.csv の遺構の行
     let _csvArts=[], _csvSites=[];
     function classifyCsv(){
         _csvArts=[]; _csvSites=[];
-        const pre=(typeof MV_CFG!=="undefined" && MV_CFG.sitePrefix)?MV_CFG.sitePrefix:"いこう";
-        (csvRows||[]).forEach(r=>{ const nm=(r.name||"").trim(); if(nm.indexOf(pre)===0) _csvSites.push(r); else _csvArts.push(r); });
+        _csvArts=mvArtifactRows(); _csvSites=mvSiteRows();
     }
-    function artModelCount(){ return _csvArts.length; }   // 出土品数＝CSVの出土品行数（CSVのみ）
+    function artModelCount(){ return _csvArts.length; }   // 出土品数（dig_spots.csv）
     function siteCount(){ return _csvSites.length; }
     function artCount(){ return artModelCount() + (window.MV_SHOW_SITE ? siteCount() : 0); }   // 出土品（+遺構全件）
     function artInfo(idx){ const N=artModelCount(); return (idx<N) ? (_csvArts[idx]||null) : (_csvSites[idx-N]||null); }   // idx→CSV行（出土品→_csvArts／遺構→_csvSites）
-    // idx→GLBのフルURL（CSVの path のみ。相対 ./xxx.glb は IMG_BASE 基準、http(s) はそのまま。フォールバックなし）
+    // idx→GLBのフルURL（相対 ./xxx.glb は IMG_BASE 基準、http(s) はそのまま）
     function modelUrl(idx){
         const info=artInfo(idx);
         if(info && info.path){ const p=info.path.trim(); if(/^https?:/i.test(p)) return p; return (typeof IMG_BASE!=="undefined"?IMG_BASE:"")+p.replace(/^\.?\//,""); }
@@ -16803,7 +16866,7 @@ addEventListener("resize",()=>{
         setNote("よみこみちゅう…");
         viewer.setAttribute("exposure", "1.0");
 
-        // 出土品・遺構：CSVの path（フル版）を読み、全画質でテクスチャ縮小のみ変える（_smallは経由しない）
+        // 出土品・遺構：モデル（フル版）を読み、全画質でテクスチャ縮小のみ変える
         if(!isVoxel){
             const fullUrl = modelUrl(idx);
             const MAX = (typeof liteArtMax==="function") ? liteArtMax(artQuality) : (artQuality==="mid" ? 3072 : artQuality==="hi" ? 0 : 1024);   // 軽い1024／普通3072／きれい=端末上限（スマホ・タブレットは4096／2048）
@@ -17324,7 +17387,7 @@ const V_SMOOTH = VOX/6;                                  // makeDigDino の「�
 //   "slots"   ＝8たいまで ためる（既定。おすすめ設定オンは いつも これ）：1まい読むたびに1体ふえる。同じ種類も べつべつ。9体目からは、いちばん古い1体を上書き（種類に関係なく）
 //   "species" ＝しゅるいごとに 1たい：同じ種類を読むと上書き
 //   ぬりえの キー（pk）：species＝恐竜のキー（trex）／slots＝恐竜のキー＋"~"＋通し番号（trex~12）。表（NURI.maps）・用紙・恐竜の番号は 恐竜のキー（nsp）で引く
-//   はじめて slots を使う時は、いままでの ぬりえ（種類ごと）を 読み込んだ順に写す（species の保存は そのまま残る）
+//   はじめて slots を使う時は、species で保存してある ぬりえ（種類ごと）を 読み込んだ順に写す（species の保存は そのまま残る）
 const NURI_MODE_KEY="nuriPaintMode", NURI_SLOT_IDX="dinoPaintSlots_v1", NURI_SLOT_PRE="dinoPaintSlot_", NURI_SLOT_MAX=8;
 const nsp = (pk)=>{ const s=String(pk||""), i=s.indexOf("~"); return i<0? s : s.slice(0,i); };      // ぬりえの キー → 恐竜のキー
 const nsid = (pk)=>{ const s=String(pk||""), i=s.indexOf("~"); return i<0? 0 : (+s.slice(i+1)||0); };   // ぬりえの キー → 通し番号（species＝0）
@@ -18642,7 +18705,7 @@ async function nuriLoadSpecies(gen){
         }
     }
 }
-// 8たいまで ためる：ためた ぬりえを 古い順に読む（読めない ぬりえは 一覧から はずす）。はじめての時は、いままでの ぬりえを写してから
+// 8たいまで ためる：ためた ぬりえを 古い順に読む（読めない ぬりえは 一覧から はずす）。はじめての時は、種類ごとに保存してある ぬりえを写してから
 async function nuriLoadSlots(gen){
     let ix=nuriSlotList(); if(!ix) ix=nuriSlotMigrate();
     const keep=[];
@@ -18665,7 +18728,7 @@ async function nuriLoadSlots(gen){
     if(gen!==NURI.gen) return;
     const now=nuriSlotList(); if(now && now.list.length!==keep.length && ix.list.every((k,i)=>now.list[i]===k)){ now.list=keep; nuriSlotListSave(now); }   // 読めない（保存がない・表が かわった）ぬりえを はずす
 }
-function nuriSlotMigrate(){   // はじめて 8たいまで ためる を使う：いままでの ぬりえ（種類ごと）を 読み込んだ順に写す（いままでの保存も のこす）
+function nuriSlotMigrate(){   // はじめて 8たいまで ためる を使う：種類ごとに保存してある ぬりえを 読み込んだ順に写す（種類ごとの保存も のこす）
     const ix={ next:1, list:[] }, recs=[], own=nuriBlankMap("own");
     for(const sh of (NURI.reg? NURI.reg.sheets : [])){ try{ const t=localStorage.getItem(storeKey(sh.key)); if(!t) continue; const j=JSON.parse(t); if(j && j.rgba) recs.push({ key:sh.key, j }); }catch(_){ } }
     recs.sort((a,b)=>(a.j.date||0)-(b.j.date||0));
