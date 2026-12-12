@@ -12,7 +12,7 @@ index.html は、まずここから読み込み、読めない時だけ外部の
   元      ：code4fukui さんが公開している three.js
             https://github.com/code4fukui/three.js （dev ブランチ）
             コミット dfbc04ba4c4b6d875e6df3c8b5d2af726df2b0d9（2026-05-14）
-            これまで index.html が読んでいた https://code4fukui.github.io/three.js/ と同じもの
+            https://code4fukui.github.io/three.js/ と同じもの
   版      ：REVISION '166dev'（package.json の version は 0.165.0）
   ファイル：build/three.module.js
             examples/jsm/loaders/GLTFLoader.js
@@ -53,6 +53,29 @@ index.html は、まずここから読み込み、読めない時だけ外部の
 ------------------------------------------------
   js-aruco2（ぬりえ・カードの読み取り）：coloring/lib/（読めない時は jsdelivr の 2.0.0）
   qrcode-generator 2.0.4（受け取りQR）：index.html の中に埋め込み
+
+
+4. 端末への保存（sw.js）
+------------------------
+  置き場所：index.html と同じ場所の sw.js（Service Worker）
+  一度読んだファイルを端末に保存し、次に開いた時は端末のものを使います（https の時だけ）。
+    ・遺構モデル（越前市のサイト）
+    ・出土品モデル・models.csv・説明の画像・card_artifact・dig_spots.csv
+    ・ライブラリ（lib・coloring と、外部の予備）とページ本体
+  dig_spots.csv とページ本体は、つながる時はネットの最新を使います（つながらない時だけ端末のもの）。
+  それ以外は端末のものを使い続けるので、サーバーのファイルを替えた時は、タイトルの「💾 データの保存」で
+  その種類の「🔄 再読み込み」を押してから、「ページを読み込み直す」を押してください。
+
+  lib や coloring のファイルを増やした時は、index.html の STORE_LIB_FILES にも書き足してください
+  （「💾 保存」ボタンで まとめて保存するファイルの一覧です）。
+
+
+5. 出土品の発掘場所（dig_spots.csv）
+------------------------------------
+  置き場所：index.html と同じ場所の dig_spots.csv（列：no,name,x,z）
+  x・z は遺構モデル上の位置（原寸の m）。name は見やすくするためだけのもので、読み込みには使いません。
+  読めない時は、index.html の YEAR_CONFIG.artOrig の値を使います。
+  タイトルの「💾 データの保存」→「🛠 開発パネル（出土品の場所）」で、地図や数値で動かして CSV に書き出せます。
 
 
 更新する時
